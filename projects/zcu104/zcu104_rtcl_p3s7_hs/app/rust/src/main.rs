@@ -10,8 +10,34 @@ use jelly_mem_access::*;
 use rtcl_lib::rtcl_p3s7_module_driver::*;
 
 // use rtcl_p3s7_shared::camera_driver::*;
-// use rtcl_p3s7_shared::capture_driver::*;
+use rtcl_p3s7_shared::capture_driver::*;
 // use rtcl_p3s7_shared::timing_generator_driver::TimingGeneratorDriver;
+
+const SYSREG_ID: usize = 0x0000;
+const SYSREG_DPHY_SW_RESET: usize = 0x0001;
+const SYSREG_CAM_ENABLE: usize = 0x0002;
+const SYSREG_CSI_DATA_TYPE: usize = 0x0003;
+const SYSREG_DPHY_INIT_DONE: usize = 0x0004;
+const SYSREG_FPS_COUNT: usize = 0x0006;
+const SYSREG_FRAME_COUNT: usize = 0x0007;
+const SYSREG_IMAGE_WIDTH: usize = 0x0008;
+const SYSREG_IMAGE_HEIGHT: usize = 0x0009;
+const SYSREG_BLACK_WIDTH: usize = 0x000a;
+const SYSREG_BLACK_HEIGHT: usize = 0x000b;
+
+// Video format regularizer
+const REG_VIDEO_FMTREG_CORE_ID: usize = 0x00;
+const REG_VIDEO_FMTREG_CORE_VERSION: usize = 0x01;
+const REG_VIDEO_FMTREG_CTL_CONTROL: usize = 0x04;
+const REG_VIDEO_FMTREG_CTL_STATUS: usize = 0x05;
+const REG_VIDEO_FMTREG_CTL_INDEX: usize = 0x07;
+const REG_VIDEO_FMTREG_CTL_SKIP: usize = 0x08;
+const REG_VIDEO_FMTREG_CTL_FRM_TIMER_EN: usize = 0x0a;
+const REG_VIDEO_FMTREG_CTL_FRM_TIMEOUT: usize = 0x0b;
+const REG_VIDEO_FMTREG_PARAM_WIDTH: usize = 0x10;
+const REG_VIDEO_FMTREG_PARAM_HEIGHT: usize = 0x11;
+const REG_VIDEO_FMTREG_PARAM_FILL: usize = 0x12;
+const REG_VIDEO_FMTREG_PARAM_TIMEOUT: usize = 0x13;
 
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
@@ -123,7 +149,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     cam.set_slave_mode(trigger_mode)?;
     cam.set_trigger_mode(trigger_mode)?;
     */
-    
+
+    unsafe {
+        reg_sys.write_reg(SYSREG_IMAGE_WIDTH, width);
+        reg_sys.write_reg(SYSREG_IMAGE_HEIGHT, height);
+        reg_sys.write_reg(SYSREG_BLACK_WIDTH, 1280);
+        reg_sys.write_reg(SYSREG_BLACK_HEIGHT, 1);
+    }
+
     // MMCM 設定
     cam.set_dphy_speed(1250000000.0)?;
 
@@ -134,8 +167,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     std::thread::sleep(std::time::Duration::from_millis(10));
 
     // モード設定
-//  cam.set_camera_mode(CameraMode::HighSpeed)?;
-    cam.set_camera_mode(CameraMode::Csi2)?;
+    cam.set_camera_mode(CameraMode::HighSpeed)?;
+//  cam.set_camera_mode(CameraMode::Csi2)?;
 
     // CSI2の場合
 //  cam_i2c.set_csi2_word_count((width * 10 / 8) as u16)?;
@@ -175,12 +208,46 @@ fn main() -> Result<(), Box<dyn Error>> {
     // 動作開始
     cam.set_sequencer_enable(true)?;
 
-    // ウィンドウ作成
-    highgui::named_window("img", highgui::WINDOW_AUTOSIZE)?;
-    highgui::resize_window("img", width as i32 + 128, height as i32 + 256)?;
-    highgui::wait_key(0)?;
 
-    return Ok(());
+    // video input start
+    std::thread::sleep(std::time::Duration::from_micros(1000));
+    unsafe {
+        reg_fmtr.write_reg(REG_VIDEO_FMTREG_CTL_FRM_TIMER_EN, 1);
+        reg_fmtr.write_reg(REG_VIDEO_FMTREG_CTL_FRM_TIMEOUT, 20000000);
+        reg_fmtr.write_reg(REG_VIDEO_FMTREG_PARAM_WIDTH, width);
+        reg_fmtr.write_reg(REG_VIDEO_FMTREG_PARAM_HEIGHT, height);
+        reg_fmtr.write_reg(REG_VIDEO_FMTREG_PARAM_FILL, 0x0);
+        reg_fmtr.write_reg(REG_VIDEO_FMTREG_PARAM_TIMEOUT, 100000);
+        reg_fmtr.write_reg(REG_VIDEO_FMTREG_CTL_CONTROL, 0x03);
+    }
+    std::thread::sleep(std::time::Duration::from_micros(1000));
+
+    let mut video_capture = CaptureDriver::new(reg_wdma_img, udmabuf_acc.clone())?;
+
+    loop {
+        // ESC キーで終了
+        let key = highgui::wait_key(10).unwrap();
+        if key == 0x1b {
+            break;
+        }
+
+        // CaptureDriver で 1frame キャプチャ
+        video_capture.record(width, height, 1)?;
+        let mut img = video_capture.read_image_mat(0)?;
+
+        // 10bit 画像なので加工して表示
+        let mut view = Mat::default();
+        img.convert_to(&mut view, CV_16U, 64.0, 0.0)?;
+        highgui::imshow("img", &view)?;
+    }
+
+    println!("Exiting video capture loop.");
+
+    // // ウィンドウ作成
+    // highgui::named_window("img", highgui::WINDOW_AUTOSIZE)?;
+    // highgui::resize_window("img", width as i32 + 128, height as i32 + 256)?;
+    // highgui::wait_key(0)?;
+    // return Ok(());
 
 
     /*
@@ -339,6 +406,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     return Ok(());
     */
+
+    Ok(())
 }
 
 /*

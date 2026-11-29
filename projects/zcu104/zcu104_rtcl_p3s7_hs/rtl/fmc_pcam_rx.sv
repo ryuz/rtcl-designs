@@ -12,8 +12,8 @@
 
 module fmc_pcam_rx
         #(
-            parameter   int         LANES       = 2                         ,
-            parameter               DEBUG       = "true"                    
+            parameter   int         LANES       = 2             ,
+            parameter               DEBUG       = "false"       
         )
         (
             input   var logic                       reset       ,
@@ -27,8 +27,10 @@ module fmc_pcam_rx
             input   var logic   [LANES-1:0]         data_lp_n   ,
             input   var logic   [LANES-1:0]         data_hs_p   ,
             input   var logic   [LANES-1:0]         data_hs_n   ,
-            output  var logic                       clk_div_out ,
-            output  var logic   [LANES-1:0][7:0]    data_out    
+
+            output  var logic                       rxbyteclkhs ,
+            output  var logic   [LANES-1:0][7:0]    rxdatahs    ,
+            output  var logic   [LANES-1:0]         rxvalidhs   
         );
 
     // -------------------------------------------------------------------------
@@ -71,7 +73,7 @@ module fmc_pcam_rx
                 .O      (clk_div    )
             );
 
-    assign clk_div_out = clk_div;
+    assign rxbyteclkhs = clk_div;
 
 
     // -------------------------------------------------------------------------
@@ -140,25 +142,21 @@ module fmc_pcam_rx
                     .FIFO_RD_CLK        (1'b0           ),
                     .FIFO_RD_EN         (1'b0           )
                 );
+
+        dphy_rx_lane
+            u_dphy_rx_lane_0
+                (
+                    .clk                (clk_div        ),
+                    .data_lp_p          (data_lp_p[i]   ),
+                    .data_lp_n          (data_lp_n[i]   ),
+                    .data_hs            (data_serdes[i] ),
+                    .rxdatahs           (rxdatahs[i]    ),
+                    .rxvalidhs          (rxvalidhs[i]   )
+                );
     end
 
 
-    (* mark_debug="true" *) logic   [7:0]   rxdatahs    ;
-    (* mark_debug="true" *) logic           rxvalidhs   ;
-    dphy_rx_lane
-        u_dphy_rx_lane_0
-            (
-                .clk            (clk_div        ),
-                .data_lp_p      (data_lp_p[0]   ),
-                .data_lp_n      (data_lp_n[0]   ),
-                .data_hs        (data_serdes[0] ),
-                .rxdatahs       (rxdatahs       ),
-                .rxvalidhs      (rxvalidhs      )
-            );
-
-
-
-
+    /*
     logic   [LANES-1:0]         state;
     logic   [LANES-1:0][15:0]   data_buf;
     logic   [LANES-1:0][2:0]    position;
@@ -196,7 +194,7 @@ module fmc_pcam_rx
             end
         end
     end
-
+    */
 
 
 
@@ -209,16 +207,16 @@ module fmc_pcam_rx
     logic   [LANES-1:0]         tmp_data_lp_p   ;
     logic   [LANES-1:0]         tmp_data_lp_n   ;
     logic   [LANES-1:0][7:0]    tmp_data_serdes ;
-    logic   [LANES-1:0][7:0]    tmp_data_out    ;
-    logic   [LANES-1:0]         tmp_state       ;
-    logic   [LANES-1:0][2:0]    tmp_position    ;
+//    logic   [LANES-1:0][7:0]    tmp_data_out    ;
+//    logic   [LANES-1:0]         tmp_state       ;
+//    logic   [LANES-1:0][2:0]    tmp_position    ;
     logic                       tmp_valid       ;
     
     jelly3_stream_fifo
             #(
                 .ASYNC          (1              ),
                 .PTR_BITS       (5              ),
-                .DATA_BITS      (2+4+8*2*2+2+3*2),
+                .DATA_BITS      (2+4+8*2        ),
                 .RAM_TYPE       ("block"        ),
                 .DOUT_REG       (1'b0           ),
                 .DEVICE         ("RTL"          ),
@@ -235,10 +233,7 @@ module fmc_pcam_rx
                                     clk_lp_n    ,
                                     data_lp_p   ,
                                     data_lp_n   ,
-                                    data_serdes ,
-                                    data_out    ,
-                                    state       ,
-                                    position    
+                                    data_serdes 
                                 }),
                 .s_valid        (1'b1       ),
                 .s_ready        (           ),
@@ -252,10 +247,7 @@ module fmc_pcam_rx
                                     tmp_clk_lp_n    ,
                                     tmp_data_lp_p   ,
                                     tmp_data_lp_n   ,
-                                    tmp_data_serdes ,
-                                    tmp_data_out    ,
-                                    tmp_state       ,
-                                    tmp_position    
+                                    tmp_data_serdes 
                                 }),
                 .m_valid        (tmp_valid  ),
                 .m_ready        (1'b1       ),
@@ -273,9 +265,6 @@ module fmc_pcam_rx
     (* mark_debug="true" *) logic   [LANES-1:0]         mon_data_lp_p   ;
     (* mark_debug="true" *) logic   [LANES-1:0]         mon_data_lp_n   ;
     (* mark_debug="true" *) logic   [LANES-1:0][7:0]    mon_data_serdes ;
-    (* mark_debug="true" *) logic   [LANES-1:0][7:0]    mon_data_out    ;
-    (* mark_debug="true" *) logic   [LANES-1:0]         mon_state       ;
-    (* mark_debug="true" *) logic   [LANES-1:0][2:0]    mon_position    ;
     (* mark_debug="true" *) logic                       mon_valid       ;
 
     always_ff @( posedge clk ) begin
@@ -289,12 +278,9 @@ module fmc_pcam_rx
         mon_data_lp_p   <= tmp_data_lp_p   ;
         mon_data_lp_n   <= tmp_data_lp_n   ;
         mon_data_serdes <= tmp_data_serdes ;
-        mon_data_out    <= tmp_data_out    ;
-        mon_state       <= tmp_state       ;
-        mon_position    <= tmp_position    ;
         mon_valid       <= tmp_valid       ;
     end
-
+    
 endmodule
 
 

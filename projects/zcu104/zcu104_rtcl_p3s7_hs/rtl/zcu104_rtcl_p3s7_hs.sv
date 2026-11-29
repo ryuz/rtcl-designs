@@ -411,6 +411,10 @@ module zcu104_rtcl_p3s7_hs
     //  MIPI D-PHY RX
     // ----------------------------------------
 
+    (* KEEP = "true" *)     logic                 rxbyteclkhs ;
+    (* mark_debug="true" *) logic   [1:0][7:0]    rxdatahs    ;
+    (* mark_debug="true" *) logic   [1:0]         rxvalidhs   ;
+
      fmc_pcam_rx
             #(
                 .LANES      (2          ),
@@ -429,10 +433,25 @@ module zcu104_rtcl_p3s7_hs
                 .data_lp_n      (cam_data_lp_n[0]   ),
                 .data_hs_p      (cam_data_hs_p[0]   ),
                 .data_hs_n      (cam_data_hs_n[0]   ),
-                .clk_div_out    (),
-                .data_out       ()
+                .rxbyteclkhs    (rxbyteclkhs        ),
+                .rxdatahs       (rxdatahs           ),
+                .rxvalidhs      (rxvalidhs          )
             );
-    
+
+    logic  dphy_clk   ;
+    logic  dphy_reset ;
+
+    assign  dphy_clk = rxbyteclkhs;
+    jelly3_reset_sync
+        u_reset_sync_dphy
+            (
+                .clk        (dphy_clk   ),
+                .cke        (1          ),
+                .in_reset   (sys_reset  ),
+                .out_reset  (dphy_reset )
+            );
+
+
     /*
     (* KEEP = "true" *)     logic           rxbyteclkhs         ;
                             logic           clkoutphy_out       ;
@@ -605,7 +624,6 @@ module zcu104_rtcl_p3s7_hs
 
     logic  [15:0]   header_data ;
     logic           header_valid;
-    /*
     rtcl_p3s7_hs_dphy_recv
             #(
                 .X_BITS             ($bits(width_t)     ),
@@ -624,11 +642,8 @@ module zcu104_rtcl_p3s7_hs
 
                 .dphy_reset         (dphy_reset         ),
                 .dphy_clk           (dphy_clk           ),
-                .dphy_data          ({
-                                        dl1_rxdatahs,
-                                        dl0_rxdatahs
-                                    }),
-                .dphy_valid         (dl0_rxvalidhs      ),
+                .dphy_data          (rxdatahs           ),
+                .dphy_valid         (rxvalidhs[0]       ),
 
                 .m_axi4s_black      (axi4s_blk          ),
                 .m_axi4s_image      (axi4s_img          ),
@@ -636,7 +651,6 @@ module zcu104_rtcl_p3s7_hs
                 .header_data        (header_data        ),
                 .header_valid       (header_valid       )
             );
-    */
     
     jelly3_axi4s_debug_monitor
         u_axi4s_debug_monitor_blk
@@ -855,7 +869,7 @@ module zcu104_rtcl_p3s7_hs
     // ----------------------------------------
     
     logic   [31:0]      reg_counter_rxbyteclkhs;
-//  always_ff @(posedge rxbyteclkhs)   reg_counter_rxbyteclkhs <= reg_counter_rxbyteclkhs + 1;
+    always_ff @(posedge rxbyteclkhs)   reg_counter_rxbyteclkhs <= reg_counter_rxbyteclkhs + 1;
     
     logic   [31:0]      reg_counter_clk100;
     always_ff @(posedge sys_clk100)    reg_counter_clk100 <= reg_counter_clk100 + 1;
