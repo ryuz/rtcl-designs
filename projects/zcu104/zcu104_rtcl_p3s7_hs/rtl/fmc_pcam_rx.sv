@@ -78,9 +78,12 @@ module fmc_pcam_rx
     // 3. 入力遅延調整 (IDELAYE3) ※オプション（COUNTモード指定）
     // -------------------------------------------------------------------------
 
+    logic   [LANES-1:0]         cdc_data_lp_p   ;
+    logic   [LANES-1:0]         cdc_data_lp_n   ;
+    logic   [LANES-1:0][7:0]    data_serdes     ;
+
     for ( genvar i = 0; i < LANES; i++ ) begin : ibufds_data_gen
         logic       data_in_buf;
-
         IBUFDS
             u_ibufds_data
                 (
@@ -101,18 +104,16 @@ module fmc_pcam_rx
                 )
             u_idelaye3
                 (
-                    .IDATAIN            (data_in_buf    ),
-                    .DATAOUT            (data_delayed   ),
-                    .CLK                (clk_div        ),
-                    .CE                 (1'b0           ),
-                    .INC                (1'b0           ),
-                    .LOAD               (1'b0           ),
-                    .CNTVALUEIN         (9'd0           ),
-                    .CNTVALUEOUT        (               ),
-                    .EN_VTC             (1'b0           )  // クロック停止対応のためCOUNTモード（VTC無効）
+                    .IDATAIN            (data_in_buf        ),
+                    .DATAOUT            (data_delayed       ),
+                    .CLK                (clk_div            ),
+                    .CE                 (1'b0               ),
+                    .INC                (1'b0               ),
+                    .LOAD               (1'b0               ),
+                    .CNTVALUEIN         (9'd0               ),
+                    .CNTVALUEOUT        (                   ),
+                    .EN_VTC             (1'b0               )  // クロック停止対応のためCOUNTモード（VTC無効）
                 );
-        
-//      assign data_delayed = data_in_buf;
 
 
         // -------------------------------------------------------------------------
@@ -130,7 +131,7 @@ module fmc_pcam_rx
                 )
             u_iserdese3
                 (
-                    .Q                  (data_out[i]    ),  // [7:0] 並列出力
+                    .Q                  (data_serdes[i] ),  // [7:0] 並列出力
                     .CLK                (clk_in_buf     ),  // 高速ビットクロック
                     .CLK_B              (clk_in_buf     ),  // IS_CLK_B_INVERTED で反転
                     .CLKDIV             (clk_div        ),  // 分周パラレルクロック
@@ -142,27 +143,87 @@ module fmc_pcam_rx
     end
 
 
+    (* mark_debug="true" *) logic   [7:0]   rxdatahs    ;
+    (* mark_debug="true" *) logic           rxvalidhs   ;
+    dphy_rx_lane
+        u_dphy_rx_lane_0
+            (
+                .clk            (clk_div        ),
+                .data_lp_p      (data_lp_p[0]   ),
+                .data_lp_n      (data_lp_n[0]   ),
+                .data_hs        (data_serdes[0] ),
+                .rxdatahs       (rxdatahs       ),
+                .rxvalidhs      (rxvalidhs      )
+            );
+
+
+
+
+    logic   [LANES-1:0]         state;
+    logic   [LANES-1:0][15:0]   data_buf;
+    logic   [LANES-1:0][2:0]    position;
+
+    for ( genvar i = 0; i < LANES; i++ ) begin : state_gen
+
+        (* ASYNC_REG = "TRUE" *)  logic     ff0_data_lp_p, ff0_data_lp_n;
+        (* ASYNC_REG = "TRUE" *)  logic     ff1_data_lp_p, ff1_data_lp_n;
+        (* ASYNC_REG = "TRUE" *)  logic     ff2_data_lp_p, ff2_data_lp_n;
+        always_ff @(posedge clk_div) begin
+            ff0_data_lp_p <= data_lp_p[i];
+            ff0_data_lp_n <= data_lp_n[i];
+            ff1_data_lp_p <= ff0_data_lp_p;
+            ff1_data_lp_n <= ff0_data_lp_n;
+            ff2_data_lp_p <= ff1_data_lp_p;
+            ff2_data_lp_n <= ff1_data_lp_n;
+        end
+
+        always_ff @(posedge clk_div) begin
+            data_out[i] <= data_buf[i][4'(position[i]) +: 8];
+            data_buf[i] <= {data_serdes[i], data_buf[i][15:8]};
+            if ( {ff2_data_lp_p, ff2_data_lp_n} != 0 ) begin
+                state[i] <= 0;
+            end
+            else begin
+                if ( !state[i] ) begin
+                    for ( int j = 0; j < 8; j++  ) begin
+                        if ( data_buf[i][j +: 8] == 8'hb8 ) begin
+                            data_out[i] <= 8'hb8;
+                            state   [i] <= 1;
+                            position[i] <= 3'(j);
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+
+
+
     // -------------------------------------------------------------------------
-    // Debug
+    //  Debug
     // -------------------------------------------------------------------------
 
     logic                       tmp_clk_lp_p    ;
     logic                       tmp_clk_lp_n    ;
     logic   [LANES-1:0]         tmp_data_lp_p   ;
     logic   [LANES-1:0]         tmp_data_lp_n   ;
+    logic   [LANES-1:0][7:0]    tmp_data_serdes ;
     logic   [LANES-1:0][7:0]    tmp_data_out    ;
+    logic   [LANES-1:0]         tmp_state       ;
+    logic   [LANES-1:0][2:0]    tmp_position    ;
     logic                       tmp_valid       ;
     
     jelly3_stream_fifo
             #(
-                .ASYNC          (1          ),
-                .PTR_BITS       (5          ),
-                .DATA_BITS      (2+4+8*2    ),
-                .RAM_TYPE       ("block"    ),
-                .DOUT_REG       (1'b0       ),
-                .DEVICE         ("RTL"      ),
-                .SIMULATION     ("false"    ),
-                .DEBUG          ("false"    )
+                .ASYNC          (1              ),
+                .PTR_BITS       (5              ),
+                .DATA_BITS      (2+4+8*2*2+2+3*2),
+                .RAM_TYPE       ("block"        ),
+                .DOUT_REG       (1'b0           ),
+                .DEVICE         ("RTL"          ),
+                .SIMULATION     ("false"        ),
+                .DEBUG          ("false"        )
             )
         u_stream_fifo
             (
@@ -174,7 +235,10 @@ module fmc_pcam_rx
                                     clk_lp_n    ,
                                     data_lp_p   ,
                                     data_lp_n   ,
-                                    data_out    
+                                    data_serdes ,
+                                    data_out    ,
+                                    state       ,
+                                    position    
                                 }),
                 .s_valid        (1'b1       ),
                 .s_ready        (           ),
@@ -188,7 +252,10 @@ module fmc_pcam_rx
                                     tmp_clk_lp_n    ,
                                     tmp_data_lp_p   ,
                                     tmp_data_lp_n   ,
-                                    tmp_data_out    
+                                    tmp_data_serdes ,
+                                    tmp_data_out    ,
+                                    tmp_state       ,
+                                    tmp_position    
                                 }),
                 .m_valid        (tmp_valid  ),
                 .m_ready        (1'b1       ),
@@ -205,7 +272,10 @@ module fmc_pcam_rx
     (* mark_debug="true" *) logic                       mon_clk_lp_n    ;
     (* mark_debug="true" *) logic   [LANES-1:0]         mon_data_lp_p   ;
     (* mark_debug="true" *) logic   [LANES-1:0]         mon_data_lp_n   ;
+    (* mark_debug="true" *) logic   [LANES-1:0][7:0]    mon_data_serdes ;
     (* mark_debug="true" *) logic   [LANES-1:0][7:0]    mon_data_out    ;
+    (* mark_debug="true" *) logic   [LANES-1:0]         mon_state       ;
+    (* mark_debug="true" *) logic   [LANES-1:0][2:0]    mon_position    ;
     (* mark_debug="true" *) logic                       mon_valid       ;
 
     always_ff @( posedge clk ) begin
@@ -214,12 +284,15 @@ module fmc_pcam_rx
         dbg_data_lp_p <= data_lp_p      ;
         dbg_data_lp_n <= data_lp_n      ;
 
-        mon_clk_lp_p  <= tmp_clk_lp_p   ;
-        mon_clk_lp_n  <= tmp_clk_lp_n   ;
-        mon_data_lp_p <= tmp_data_lp_p  ;
-        mon_data_lp_n <= tmp_data_lp_n  ;
-        mon_data_out  <= tmp_data_out   ;
-        mon_valid     <= tmp_valid      ;
+        mon_clk_lp_p    <= tmp_clk_lp_p    ;
+        mon_clk_lp_n    <= tmp_clk_lp_n    ;
+        mon_data_lp_p   <= tmp_data_lp_p   ;
+        mon_data_lp_n   <= tmp_data_lp_n   ;
+        mon_data_serdes <= tmp_data_serdes ;
+        mon_data_out    <= tmp_data_out    ;
+        mon_state       <= tmp_state       ;
+        mon_position    <= tmp_position    ;
+        mon_valid       <= tmp_valid       ;
     end
 
 endmodule
