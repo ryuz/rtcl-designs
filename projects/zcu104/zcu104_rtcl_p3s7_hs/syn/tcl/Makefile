@@ -36,6 +36,7 @@ export HLS_IP
 # sources
 SOURCES  = $(PRJ_DIR)/rtl/zcu104_rtcl_p3s7_hs.sv
 SOURCES += $(PRJ_DIR)/rtl/fmc_pcam_rx.sv
+SOURCES += $(PRJ_DIR)/rtl/dphy_rx_lane.sv
 SOURCES += $(TOP_DIR)/projects/shared/rtl/timing_generator.sv
 SOURCES += $(TOP_DIR)/projects/shared/rtl/rtcl_p3s7_hs_dphy_recv.sv
 SOURCES += $(TOP_DIR)/projects/shared/rtl/rtcl_p3s7_hs_cnv_axi4s.sv

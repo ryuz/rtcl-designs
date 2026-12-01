@@ -49,6 +49,21 @@ set_property PACKAGE_PIN L17 [get_ports {cam_data_hs_p[0][1]}]
 set_property PACKAGE_PIN L16 [get_ports {cam_data_hs_n[0][1]}]
 set_property PACKAGE_PIN A13 [get_ports {cam_gpio[0]}]
 
+# MIPI(CH-C)
+# set_property PACKAGE_PIN H13 [get_ports {cam_clk_lp_p[0]}]
+# set_property PACKAGE_PIN H12 [get_ports {cam_clk_lp_n[0]}]
+# set_property PACKAGE_PIN C7  [get_ports {cam_data_lp_p[0][0]}]
+# set_property PACKAGE_PIN C6  [get_ports {cam_data_lp_n[0][0]}]
+# set_property PACKAGE_PIN B6  [get_ports {cam_data_lp_p[0][1]}]
+# set_property PACKAGE_PIN A6  [get_ports {cam_data_lp_n[0][1]}]
+# set_property PACKAGE_PIN F11 [get_ports {cam_clk_hs_p[0]}]
+# set_property PACKAGE_PIN E10 [get_ports {cam_clk_hs_n[0]}]
+# set_property PACKAGE_PIN F12 [get_ports {cam_data_hs_p[0][0]}]
+# set_property PACKAGE_PIN E12 [get_ports {cam_data_hs_n[0][0]}]
+# set_property PACKAGE_PIN D12 [get_ports {cam_data_hs_p[0][1]}]
+# set_property PACKAGE_PIN C11 [get_ports {cam_data_hs_n[0][1]}]
+# set_property PACKAGE_PIN A12 [get_ports {cam_gpio[0]}]
+
 
 set_property PACKAGE_PIN J16 [get_ports cam_pwup]
 set_property PACKAGE_PIN C13 [get_ports cam_gpio_en]

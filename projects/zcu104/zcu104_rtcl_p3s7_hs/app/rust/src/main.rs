@@ -150,13 +150,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     cam.set_trigger_mode(trigger_mode)?;
     */
 
-    unsafe {
-        reg_sys.write_reg(SYSREG_IMAGE_WIDTH, width);
-        reg_sys.write_reg(SYSREG_IMAGE_HEIGHT, height);
-        reg_sys.write_reg(SYSREG_BLACK_WIDTH, 1280);
-        reg_sys.write_reg(SYSREG_BLACK_HEIGHT, 1);
-    }
-
     // MMCM 設定
     cam.set_dphy_speed(1250000000.0)?;
 
@@ -204,6 +197,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     // スレーブモード、トリガーモード設定
     cam.set_slave_mode(false)?;
     cam.set_triggered_mode(false)?;
+
+    unsafe {
+        reg_sys.write_reg(SYSREG_IMAGE_WIDTH, width);
+        reg_sys.write_reg(SYSREG_IMAGE_HEIGHT, height);
+        reg_sys.write_reg(SYSREG_BLACK_WIDTH, 1280);
+        reg_sys.write_reg(SYSREG_BLACK_HEIGHT, cam.black_lines() as usize);
+    }
 
     // 動作開始
     cam.set_sequencer_enable(true)?;
