@@ -11,7 +11,7 @@ use rtcl_lib::rtcl_p3s7_module_driver::*;
 
 // use rtcl_p3s7_shared::camera_driver::*;
 use rtcl_p3s7_shared::capture_driver::*;
-// use rtcl_p3s7_shared::timing_generator_driver::TimingGeneratorDriver;
+use rtcl_p3s7_shared::timing_generator_driver::TimingGeneratorDriver;
 
 const SYSREG_ID: usize = 0x0000;
 const SYSREG_DPHY_SW_RESET: usize = 0x0001;
@@ -65,7 +65,7 @@ struct Args {
     master : bool,
 
     /// Trigger Mode (External Triggers)
-    #[arg(short = 't', long, default_value_t = false)]
+    #[arg(short = 't', long, default_value_t = true)]
     trigger : bool,
 
     /// PMOD の動作モード (default: 0)
@@ -196,8 +196,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     std::thread::sleep(std::time::Duration::from_micros(1000));
 
     // スレーブモード、トリガーモード設定
-    cam.set_slave_mode(false)?;
-    cam.set_triggered_mode(false)?;
+    cam.set_slave_mode(trigger_mode)?;
+    cam.set_triggered_mode(trigger_mode)?;
 
     unsafe {
         reg_sys.write_reg(SYSREG_IMAGE_WIDTH, width);
@@ -225,12 +225,42 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut video_capture = CaptureDriver::new(reg_wdma_img, udmabuf_acc.clone())?;
 
-    loop {
+    let mut timgen = TimingGeneratorDriver::new(reg_timgen);
+
+    // ウィンドウ作成
+    highgui::named_window("img", highgui::WINDOW_AUTOSIZE)?;
+    highgui::resize_window("img", width as i32 + 128, height as i32 + 256)?;
+
+    // トラックバー生成
+    create_cv_trackbar("sgain",      0,  200,  10)?;    // センサーゲイン
+    create_cv_trackbar("dgain",      0,  200,  10)?;    // デジタルゲイン
+    create_cv_trackbar("fps",       10, 1000, fps)?;
+    create_cv_trackbar("exposure",  10, 1000, 950)?;
+
+    // 画像表示ループ
+    while running.load(std::sync::atomic::Ordering::SeqCst) {
         // ESC キーで終了
         let key = highgui::wait_key(10).unwrap();
         if key == 0x1b {
             break;
         }
+
+        // トラックバー値取得
+        let sgain_db = (get_cv_trackbar_pos("sgain")? as f32 - 10.0) / 10.0;
+        let dgain_db = (get_cv_trackbar_pos("dgain")? as f32 - 10.0) / 10.0;
+        let fps = get_cv_trackbar_pos("fps")? as f32;
+        let exposure = get_cv_trackbar_pos("exposure")? as u16;
+
+        // us 単位に変換
+        let period_us = 1000000.0 / fps;
+        let exposure_us = period_us * (exposure as f32 / 1000.0);
+        if trigger_mode {
+            timgen.set_timing(period_us, exposure_us)?;
+        }
+        // else {
+        //     cam.set_frame_period(period_us)?;
+        //     cam.set_exposure(exposure_us)?;
+        // }
 
         // CaptureDriver で 1frame キャプチャ
         video_capture.record(width, height, 1)?;
@@ -411,7 +441,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/*
+
 fn create_cv_trackbar(trackbarname: &str, minval: i32, maxval: i32, inival: i32) -> opencv::Result<()> {
     let winname = "img";
     highgui::create_trackbar(trackbarname, &winname, None, maxval, None)?;
@@ -426,4 +456,3 @@ fn get_cv_trackbar_pos(trackbarname: &str) -> opencv::Result<i32> {
     let val = highgui::get_trackbar_pos(trackbarname, &winname)?;
     Ok(val)
 }
-*/

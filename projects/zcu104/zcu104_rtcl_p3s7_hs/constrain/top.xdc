@@ -66,7 +66,8 @@ set_property PACKAGE_PIN A12 [get_ports {cam_gpio[0]}]
 
 
 set_property PACKAGE_PIN J16 [get_ports cam_pwup]
-set_property PACKAGE_PIN C13 [get_ports cam_gpio_en]
+set_property PACKAGE_PIN C13 [get_ports cam_gpio0_oe_n]
+set_property PACKAGE_PIN C16 [get_ports cam_gpio0_dir]
 
 set_property IOSTANDARD LVCMOS18 [get_ports {cam_clk_lp_n[0]}]
 set_property IOSTANDARD LVCMOS18 [get_ports {cam_clk_lp_p[0]}]
@@ -84,6 +85,9 @@ set_property DIFF_TERM_ADV TERM_100 [get_ports {cam_data_hs_p[0][0]}]
 
 set_property IOSTANDARD LVCMOS18 [get_ports {cam_gpio[0]}]
 set_property IOSTANDARD LVCMOS18 [get_ports cam_pwup]
+set_property IOSTANDARD LVCMOS18 [get_ports cam_gpio0_oe_n]
+set_property IOSTANDARD LVCMOS18 [get_ports cam_gpio0_dir]
+
 
 # LED
 set_property PACKAGE_PIN D5 [get_ports {led[0]}]

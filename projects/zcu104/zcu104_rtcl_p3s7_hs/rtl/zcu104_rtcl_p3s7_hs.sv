@@ -34,6 +34,8 @@ module zcu104_rtcl_p3s7_hs
             input   var logic   [0:0][1:0]  cam_data_hs_n   ,
             output  var logic   [0:0]       cam_gpio        ,
             output  var logic               cam_pwup        ,
+            output  var logic               cam_gpio0_dir   ,
+            output  var logic               cam_gpio0_oe_n  ,
 
             output  var logic   [3:0]       led             ,
             input   var logic   [3:0]       push_sw         ,
@@ -42,6 +44,8 @@ module zcu104_rtcl_p3s7_hs
 //          output  var logic   [7:0]       pmod        
         );
     
+    assign cam_gpio0_dir  = 1;
+    assign cam_gpio0_oe_n = 0;
 
     logic               clk300;
     IBUFDS
