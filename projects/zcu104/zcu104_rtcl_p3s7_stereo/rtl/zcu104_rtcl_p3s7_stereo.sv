@@ -558,7 +558,7 @@ module zcu104_rtcl_p3s7_stereo
         jelly3_axi4s_fifo
                 #(
                     .ASYNC          (0                  ),
-                    .PTR_BITS       (9                  )
+                    .PTR_BITS       (10                 )
                 )
             u_axi4s_fifo
                 (
@@ -584,14 +584,14 @@ module zcu104_rtcl_p3s7_stereo
             #(
                 .N              (CAMS           ),
                 .WAIT_TIME_BITS (10             ),
-                .SYNC_TIME_BITS (8              )
+                .SYNC_TIME_BITS (9              )
             )
         u_video_synchronous
             (
                 .s_axi4s        (axi4s_fifo_img ),
                 .m_axi4s        (axi4s_sync_img ),
                 .wait_time      (512            ),
-                .sync_time      (128            )
+                .sync_time      (256            )
             );
 
     

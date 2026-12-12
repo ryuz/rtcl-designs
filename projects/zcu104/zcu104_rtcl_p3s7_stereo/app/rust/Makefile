@@ -1,5 +1,5 @@
 
-BASE_NAME = zcu104_rtcl_p3s7_hs
+BASE_NAME = zcu104_rtcl_p3s7_stereo
 
 ELF_NAME   = $(BASE_NAME)
 ACCEL_NAME = $(BASE_NAME)

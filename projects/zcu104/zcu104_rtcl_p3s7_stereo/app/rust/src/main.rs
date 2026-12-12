@@ -136,79 +136,84 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("reg_wdma_img : {:08x}", unsafe { reg_wdma_img.read_reg(0) });
 
 //  let i2c = LinuxI2c::new("/dev/i2c-11", 0x10)?;  // CH-B
-    let i2c = LinuxI2c::new("/dev/i2c-12", 0x10)?;  // CH-C
-    let mut cam = RtclP3s7ModuleDriver::new(i2c);
-    println!("camera module id      : {:04x}", cam.module_id()?);
-    println!("camera module version : {:04x}", cam.module_version()?);
-    println!("camera sensor id      : {:04x}", cam.sensor_id()?);
+//  let i2c = LinuxI2c::new("/dev/i2c-12", 0x10)?;  // CH-C
+    let i2c_0 = LinuxI2c::new("/dev/i2c-11", 0x10)?;
+    let i2c_1 = LinuxI2c::new("/dev/i2c-12", 0x10)?;
+    let mut cam = [RtclP3s7ModuleDriver::new(i2c_0), RtclP3s7ModuleDriver::new(i2c_1)];
 
-    /*
-    cam.set_sensor_pgood_enable(false);
-    cam.set_color(color);
-    cam.set_black_lines(15)?;
-    cam.set_image_size(width, height)?;
-    cam.set_slave_mode(trigger_mode)?;
-    cam.set_trigger_mode(trigger_mode)?;
-    */
+    for i in 0..2 {
+        println!("camera module id      : {:04x}", cam[i].module_id()?);
+        println!("camera module version : {:04x}", cam[i].module_version()?);
+        println!("camera sensor id      : {:04x}", cam[i].sensor_id()?);
 
-    // MMCM 設定
-    cam.set_dphy_speed(1250000000.0)?;
+        /*
+        cam.set_sensor_pgood_enable(false);
+        cam.set_color(color);
+        cam.set_black_lines(15)?;
+        cam.set_image_size(width, height)?;
+        cam.set_slave_mode(trigger_mode)?;
+        cam.set_trigger_mode(trigger_mode)?;
+        */
 
-    // カメラ基板初期化
-    cam.set_sensor_pgood_enable(false)?;
-    cam.set_sensor_power_enable(false)?;
-    cam.set_dphy_reset(true)?;
-    std::thread::sleep(std::time::Duration::from_millis(10));
+        // MMCM 設定
+        cam[i].set_dphy_speed(1250000000.0)?;
 
-    // モード設定
-    cam.set_camera_mode(CameraMode::HighSpeed)?;
-//  cam.set_camera_mode(CameraMode::Csi2)?;
+        // カメラ基板初期化
+        cam[i].set_sensor_pgood_enable(false)?;
+        cam[i].set_sensor_power_enable(false)?;
+        cam[i].set_dphy_reset(true)?;
+        std::thread::sleep(std::time::Duration::from_millis(10));
 
-    // CSI2の場合
-//  cam_i2c.set_csi2_word_count((width * 10 / 8) as u16)?;
+        // モード設定
+        cam[i].set_camera_mode(CameraMode::HighSpeed)?;
+    //  cam[i].set_camera_mode(CameraMode::Csi2)?;
 
-    // センサー電源ON
-    cam.set_sensor_power_enable(true)?;
-    std::thread::sleep(std::time::Duration::from_millis(10));
+        // CSI2の場合
+    //  cam_i2c.set_csi2_word_count((width * 10 / 8) as u16)?;
 
-    // センサー基板 DPHY-TX リセット解除
-    cam.set_dphy_reset(false)?;
-    if !cam.dphy_init_done()? {
-        return Err("CAM DPHY TX init_done = 0".into());
+        // センサー電源ON
+        cam[i].set_sensor_power_enable(true)?;
+        std::thread::sleep(std::time::Duration::from_millis(10));
+
+        // センサー基板 DPHY-TX リセット解除
+        cam[i].set_dphy_reset(false)?;
+        if !cam[i].dphy_init_done()? {
+            return Err("CAM DPHY TX init_done = 0".into());
+        }
+            
+        // xsm_delay
+        let xsm_delay = cam[i].calc_xsm_delay(width);
+        cam[i].set_xsm_delay(xsm_delay)?;
+        cam[i].set_nzrot_xsm_delay_enable(true)?;
+        cam[i].set_zero_rot_enable(true)?;
+
+        // センサー起動
+        cam[i].set_color(false)?;
+        cam[i].set_sensor_enable(true)?;
+
+        // ROI 設定
+        cam[i].set_roi0(width as u16, height as u16, None, None)?;
+        cam[i].set_gain_db(0.0)?;
+        cam[i].set_mult_timer0(72)?;  // 68MHz
+        cam[i].set_fr_length0(0)?;
+        cam[i].set_exposure0(10000)?;
+        std::thread::sleep(std::time::Duration::from_micros(1000));
+
+        // スレーブモード、トリガーモード設定
+        cam[i].set_slave_mode(trigger_mode)?;
+        cam[i].set_triggered_mode(trigger_mode)?;
     }
-        
-    // xsm_delay
-    let xsm_delay = cam.calc_xsm_delay(width);
-    cam.set_xsm_delay(xsm_delay)?;
-    cam.set_nzrot_xsm_delay_enable(true)?;
-    cam.set_zero_rot_enable(true)?;
-
-    // センサー起動
-    cam.set_color(false)?;
-    cam.set_sensor_enable(true)?;
-
-    // ROI 設定
-    cam.set_roi0(width as u16, height as u16, None, None)?;
-    cam.set_gain_db(0.0)?;
-    cam.set_mult_timer0(72)?;  // 68MHz
-    cam.set_fr_length0(0)?;
-    cam.set_exposure0(10000)?;
-    std::thread::sleep(std::time::Duration::from_micros(1000));
-
-    // スレーブモード、トリガーモード設定
-    cam.set_slave_mode(trigger_mode)?;
-    cam.set_triggered_mode(trigger_mode)?;
 
     unsafe {
         reg_sys.write_reg(SYSREG_IMAGE_WIDTH, width);
         reg_sys.write_reg(SYSREG_IMAGE_HEIGHT, height);
         reg_sys.write_reg(SYSREG_BLACK_WIDTH, 1280);
-        reg_sys.write_reg(SYSREG_BLACK_HEIGHT, cam.black_lines() as usize);
+        reg_sys.write_reg(SYSREG_BLACK_HEIGHT, cam[0].black_lines() as usize);
     }
 
     // 動作開始
-    cam.set_sequencer_enable(true)?;
-
+    cam[0].set_sequencer_enable(true)?;
+    cam[1].set_sequencer_enable(true)?;
 
     // video input start
     std::thread::sleep(std::time::Duration::from_micros(1000));
@@ -223,7 +228,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     std::thread::sleep(std::time::Duration::from_micros(1000));
 
-    let mut video_capture = CaptureDriver::new(reg_wdma_img, udmabuf_acc.clone())?;
+    let mut video_capture = CaptureDriver::new_with_size(reg_wdma_img, udmabuf_acc.clone(), 4, 4)?;
 
     let mut timgen = TimingGeneratorDriver::new(reg_timgen);
 
@@ -264,12 +269,15 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         // CaptureDriver で 1frame キャプチャ
         video_capture.record(width, height, 1)?;
-        let mut img = video_capture.read_image_mat(0)?;
+        let mut img = video_capture.read_image_mat_u32(0)?;
 
         // 10bit 画像なので加工して表示
-        let mut view = Mat::default();
-        img.convert_to(&mut view, CV_16U, 64.0, 0.0)?;
-        highgui::imshow("img", &view)?;
+        let mut view0 = Mat::default();
+        let mut view1 = Mat::default();
+        img.convert_to(&mut view0, CV_8U, 1.0/4.0, 0.0)?;
+        img.convert_to(&mut view1, CV_8U, 1.0/1024.0, 0.0)?;
+        highgui::imshow("img", &view0)?;
+        highgui::imshow("img1", &view1)?;
     }
 
     println!("Exiting video capture loop.");

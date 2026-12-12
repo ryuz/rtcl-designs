@@ -1,7 +1,7 @@
 
-DT_NAME    = zcu104_rtcl_p3s7_hs
-BIT_NAME   = zcu104_rtcl_p3s7_hs
-ACCEL_NAME = zcu104_rtcl_p3s7_hs
+DT_NAME    = zcu104_rtcl_p3s7_stereo
+BIT_NAME   = zcu104_rtcl_p3s7_stereo
+ACCEL_NAME = zcu104_rtcl_p3s7_stereo
 
 DTS_FILE  = $(DT_NAME).dts
 DTBO_FILE = $(DT_NAME).dtbo

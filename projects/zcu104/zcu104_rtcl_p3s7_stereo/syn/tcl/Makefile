@@ -7,7 +7,7 @@ VIVADO_VERSIONS := $(subst .,$(space),$(subst v,,$(word 2,$(shell vivado -versio
 VIVADO_VERSION  := $(word 1,$(VIVADO_VERSIONS)).$(word 2,$(VIVADO_VERSIONS))
 
 # settings
-PROJECT_NAME = zcu104_rtcl_p3s7_hs
+PROJECT_NAME = zcu104_rtcl_p3s7_stereo
 BOARD_NAME   = zcu104
 export PRJ_NAME     = $(PROJECT_NAME)_tcl
 export TOP_MODULE   = $(PROJECT_NAME)
@@ -34,7 +34,7 @@ HLS_IP =
 export HLS_IP
 
 # sources
-SOURCES  = $(PRJ_DIR)/rtl/zcu104_rtcl_p3s7_hs.sv
+SOURCES  = $(PRJ_DIR)/rtl/zcu104_rtcl_p3s7_stereo.sv
 SOURCES += $(PRJ_DIR)/rtl/fmc_pcam_rx.sv
 SOURCES += $(PRJ_DIR)/rtl/dphy_rx_lane.sv
 SOURCES += $(TOP_DIR)/projects/shared/rtl/timing_generator.sv
@@ -44,7 +44,6 @@ SOURCES += $(JELLY_RTL_SOURCES)
 export SOURCES
 
 # IP cores
-#IP_CORES = ../../ip/vivado$(VIVADO_VERSION)/mipi_dphy_cam/mipi_dphy_cam.xci
 IP_CORES =
 export IP_CORES
 
