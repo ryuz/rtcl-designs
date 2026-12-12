@@ -9,6 +9,8 @@ create_clock -period 1.600 -name {cam_clk_hs_p[1]} -waveform {0.000 0.800} [get_
 
 create_clock -period 3.333 -name in_clk300_p -waveform {0.000 1.666} [get_ports in_clk300_p]
 
+set_clock_groups -asynchronous -group in_clk300_p -group cam_clk_hs_p[0] -group cam_clk_hs_p[1] -group clk_out1_design_1_clk_wiz_0_0 -group clk_out2_design_1_clk_wiz_0_0 -group clk_out3_design_1_clk_wiz_0_0 -group u_design_1/clk_wiz_0/inst/clk_in1 -group gen_mipi_rx[0].rxbyteclkhs -group gen_mipi_rx[1].rxbyteclkhs
+
 
 ################################
 # Pin assignments
@@ -63,7 +65,7 @@ set_property PACKAGE_PIN F12 [get_ports {cam_data_hs_p[1][0]}]
 set_property PACKAGE_PIN E12 [get_ports {cam_data_hs_n[1][0]}]
 set_property PACKAGE_PIN D12 [get_ports {cam_data_hs_p[1][1]}]
 set_property PACKAGE_PIN C11 [get_ports {cam_data_hs_n[1][1]}]
-set_property PACKAGE_PIN A12 [get_ports {cam_gpio[0]}]
+set_property PACKAGE_PIN A12 [get_ports {cam_gpio[1]}]
 
 # MIPI(Common)
 set_property PACKAGE_PIN J16 [get_ports cam_pwup]
