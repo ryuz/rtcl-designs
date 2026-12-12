@@ -142,9 +142,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut cam = [RtclP3s7ModuleDriver::new(i2c_0), RtclP3s7ModuleDriver::new(i2c_1)];
 
     for i in 0..2 {
-        println!("camera module id      : {:04x}", cam[i].module_id()?);
-        println!("camera module version : {:04x}", cam[i].module_version()?);
-        println!("camera sensor id      : {:04x}", cam[i].sensor_id()?);
+        println!("camera[{}] module id      : {:04x}", i, cam[i].module_id()?);
+        println!("camera[{}] module version : {:04x}", i, cam[i].module_version()?);
+        println!("camera[{}] sensor id      : {:04x}", i, cam[i].sensor_id()?);
 
         /*
         cam.set_sensor_pgood_enable(false);
@@ -235,6 +235,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     // ウィンドウ作成
     highgui::named_window("img", highgui::WINDOW_AUTOSIZE)?;
     highgui::resize_window("img", width as i32 + 128, height as i32 + 256)?;
+    let mut view0 = Mat::new_rows_cols_with_default(height as i32, width as i32, CV_8UC1, Scalar::all(0.0))?;
+    let mut view1 = Mat::new_rows_cols_with_default(height as i32, width as i32, CV_8UC1, Scalar::all(0.0))?;
 
     // トラックバー生成
     create_cv_trackbar("sgain",      0,  200,  10)?;    // センサーゲイン
@@ -269,13 +271,15 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         // CaptureDriver で 1frame キャプチャ
         video_capture.record(width, height, 1)?;
-        let mut img = video_capture.read_image_mat_u32(0)?;
+        let img = video_capture.read_image_mat_u32(0)?;
 
-        // 10bit 画像なので加工して表示
-        let mut view0 = Mat::default();
-        let mut view1 = Mat::default();
-        img.convert_to(&mut view0, CV_8U, 1.0/4.0, 0.0)?;
-        img.convert_to(&mut view1, CV_8U, 1.0/1024.0, 0.0)?;
+        for ((&pixel, pixel0), pixel1) in img.data_typed::<i32>()?
+            .iter()
+            .zip(view0.data_typed_mut::<u8>()?.iter_mut())
+            .zip(view1.data_typed_mut::<u8>()?.iter_mut())
+        {
+            (*pixel0, *pixel1) = stereo_pixel_to_u8(pixel);
+        }
         highgui::imshow("img", &view0)?;
         highgui::imshow("img1", &view1)?;
     }
@@ -449,6 +453,23 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+
+fn stereo_pixel_to_u8(pixel: i32) -> (u8, u8) {
+    let pixel = pixel as u32;
+    (((pixel & 0x3ff) >> 2) as u8, (((pixel >> 10) & 0x3ff) >> 2) as u8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stereo_pixel_to_u8;
+
+    #[test]
+    fn separates_stereo_pixels_and_ignores_header_bits() {
+        assert_eq!(stereo_pixel_to_u8(0), (0, 0));
+        assert_eq!(stereo_pixel_to_u8((0x3ff << 10) | 4), (1, 255));
+        assert_eq!(stereo_pixel_to_u8((0xfff0_0000u32 | (8 << 10) | 0x3ff) as i32), (255, 2));
+    }
+}
 
 fn create_cv_trackbar(trackbarname: &str, minval: i32, maxval: i32, inival: i32) -> opencv::Result<()> {
     let winname = "img";

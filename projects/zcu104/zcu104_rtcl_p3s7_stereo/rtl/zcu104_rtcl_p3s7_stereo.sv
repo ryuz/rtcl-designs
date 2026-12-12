@@ -338,7 +338,7 @@ module zcu104_rtcl_p3s7_stereo
             if ( axi4l_dec[DEC_SYS].bready ) begin
                 axi4l_dec[DEC_SYS].bvalid <= 1'b0;
             end
-            if ( axi4l_dec[DEC_SYS].awvalid && axi4l_dec[DEC_SYS].awready 
+            if ( axi4l_dec[DEC_SYS].awvalid && axi4l_dec[DEC_SYS].awready
                     && axi4l_dec[DEC_SYS].wvalid && axi4l_dec[DEC_SYS].wready
                     && axi4l_dec[DEC_SYS].wstrb[0] ) begin
                 case ( axi4l_dec[DEC_SYS].awaddr[6:3] )
@@ -515,8 +515,8 @@ module zcu104_rtcl_p3s7_stereo
                     .param_image_width  (reg_image_width    ),
                     .param_image_height (reg_image_height   ),
 
-                    .dphy_reset         (dphy_reset         ),
-                    .dphy_clk           (dphy_clk           ),
+                    .dphy_reset         (dphy_reset[i]      ),
+                    .dphy_clk           (dphy_clk[i]        ),
                     .dphy_data          (rxdatahs           ),
                     .dphy_valid         (rxvalidhs[0]       ),
 
@@ -580,6 +580,7 @@ module zcu104_rtcl_p3s7_stereo
                 .aclken     (1'b1                   )
             );
 
+
     jelly3_video_synchronous
             #(
                 .N              (CAMS           ),
@@ -590,11 +591,19 @@ module zcu104_rtcl_p3s7_stereo
             (
                 .s_axi4s        (axi4s_fifo_img ),
                 .m_axi4s        (axi4s_sync_img ),
-                .wait_time      (512            ),
-                .sync_time      (256            )
+                .wait_time      (128            ),
+                .sync_time      (32             )
             );
-
     
+    /*
+    assign axi4s_sync_img.tuser  = axi4s_fifo_img[0].tuser;
+    assign axi4s_sync_img.tlast  = axi4s_fifo_img[0].tlast;
+    assign axi4s_sync_img.tdata  = {axi4s_fifo_img[1].tdata, axi4s_fifo_img[0].tdata};
+    assign axi4s_sync_img.tvalid = axi4s_fifo_img[0].tvalid;
+    assign axi4s_fifo_img[0].tready  = axi4s_sync_img.tready;
+    assign axi4s_fifo_img[1].tready  = 1;
+    */
+
     // format regularizer
     logic   [WIDTH_BITS-1:0]    fmtr_param_width;
     logic   [HEIGHT_BITS-1:0]   fmtr_param_height;
@@ -648,7 +657,7 @@ module zcu104_rtcl_p3s7_stereo
 
     assign axi4s_wdma_img.tuser  = axi4s_fmtr.tuser ;
     assign axi4s_wdma_img.tlast  = axi4s_fmtr.tlast ;
-    assign axi4s_wdma_img.tdata  = axi4s_fmtr.tuser ? {header_data[0][13:8], axi4s_fmtr.tdata} : 32'(axi4s_fmtr.tdata) ;
+    assign axi4s_wdma_img.tdata  = axi4s_fmtr.tuser ? {4'd0, header_data[0][15:8], axi4s_fmtr.tdata} : 32'(axi4s_fmtr.tdata) ;
     assign axi4s_wdma_img.tvalid = axi4s_fmtr.tvalid;
     assign axi4s_fmtr.tready = axi4s_wdma_img.tready;
 
