@@ -29,6 +29,16 @@ impl<T0: MemAccess, T1: MemAccess> CaptureDriver<T0, T1>
         })
     }
 
+    pub fn new_with_size(reg_vdmaw: T0, dmabuf: T1, pixel_size: i32, word_size: i32) -> Result<Self> {
+        Ok(Self {
+            vdmaw: VideoDmaPac::<T0>::new(reg_vdmaw, pixel_size, word_size, None)?,
+            dmabuf: dmabuf,
+            record_frames: 0,
+            record_width: 0,
+            record_height: 0,
+        })
+    }
+
     pub fn record(&mut self, width: usize, height: usize, frames: usize) -> Result<usize> {
         // 録画情報クリア
         self.record_width = width;
@@ -74,6 +84,27 @@ impl<T0: MemAccess, T1: MemAccess> CaptureDriver<T0, T1>
             let buf: &mut [u16] = img.data_typed_mut::<u16>()?;
             let offset = index * pixels * 2;
             self.dmabuf.copy_to_u16(offset, buf.as_mut_ptr(), pixels);
+            Ok(img)
+        }
+    }
+
+    #[cfg(feature = "opencv")]
+    pub fn read_image_mat_u32(&mut self, index : usize) -> Result<Mat> {
+        // 範囲チェック
+        if index >= self.record_frames {
+            return Err("index out of range".into());
+        }
+
+        // 読み出し
+        let width = self.record_width;
+        let height = self.record_height;
+        let pixels = width * height;
+        unsafe {
+            let mut img = Mat::new_rows_cols(height as i32, width as i32, CV_32S)?;
+            debug_assert!(img.is_continuous());
+            let buf: &mut [i32] = img.data_typed_mut::<i32>()?;
+            let offset = index * pixels * 4;
+            self.dmabuf.copy_to_i32(offset, buf.as_mut_ptr(), pixels);
             Ok(img)
         }
     }
