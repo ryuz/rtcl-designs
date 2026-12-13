@@ -21,6 +21,9 @@ module zcu104_rtcl_p3s7_hs
             parameter               DEBUG       = "true"                    
         )
         (
+            input   var logic               in_clk300_p     ,
+            input   var logic               in_clk300_n     ,
+
             input   var logic   [0:0]       cam_clk_lp_p    ,
             input   var logic   [0:0]       cam_clk_lp_n    ,
             input   var logic   [0:0]       cam_clk_hs_p    ,
@@ -30,11 +33,29 @@ module zcu104_rtcl_p3s7_hs
             input   var logic   [0:0][1:0]  cam_data_hs_p   ,
             input   var logic   [0:0][1:0]  cam_data_hs_n   ,
             output  var logic   [0:0]       cam_gpio        ,
-            output  var logic               cam_pwup        
+            output  var logic               cam_pwup        ,
+            output  var logic               cam_gpio0_dir   ,
+            output  var logic               cam_gpio0_oe_n  ,
+
+            output  var logic   [3:0]       led             ,
+            input   var logic   [3:0]       push_sw         ,
+            input   var logic   [3:0]       dip_sw          
             
-//          output  var logic   [7:0]   pmod        
+//          output  var logic   [7:0]       pmod        
         );
     
+    assign cam_gpio0_dir  = 1;
+    assign cam_gpio0_oe_n = 0;
+
+    logic               clk300;
+    IBUFDS
+        u_ibufds_clk300
+            (
+                .I  (in_clk300_p    ),
+                .IB (in_clk300_n    ),
+                .O  (clk300         )
+            );
+
 
     // ----------------------------------------
     //  Zynq UltraScale+ MPSoC block
@@ -214,6 +235,18 @@ module zcu104_rtcl_p3s7_hs
                 .s_axi4_mem1_rready     (axi4_mem1.rready   )
             );
     
+    
+    IDELAYCTRL
+            #(
+                .SIM_DEVICE     ("ULTRASCALE"   )
+            )
+        u_idelayctrl
+            (
+                .RDY            (               ),
+                .REFCLK         (clk300         ),
+                .RST            (sys_reset      )
+            );
+
 
     // ----------------------------------------
     //  Address decoder
@@ -382,6 +415,10 @@ module zcu104_rtcl_p3s7_hs
     //  MIPI D-PHY RX
     // ----------------------------------------
 
+    (* KEEP = "true" *)     logic                 rxbyteclkhs ;
+    (* mark_debug="true" *) logic   [1:0][7:0]    rxdatahs    ;
+    (* mark_debug="true" *) logic   [1:0]         rxvalidhs   ;
+
      fmc_pcam_rx
             #(
                 .LANES      (2          ),
@@ -390,6 +427,8 @@ module zcu104_rtcl_p3s7_hs
         u_fmc_pcam_rx
             (
                 .reset          (sys_reset          ),
+                .clk            (sys_clk200         ),
+
                 .clk_lp_p       (cam_clk_lp_p [0]   ),
                 .clk_lp_n       (cam_clk_lp_n [0]   ),
                 .clk_hs_p       (cam_clk_hs_p [0]   ),
@@ -398,10 +437,25 @@ module zcu104_rtcl_p3s7_hs
                 .data_lp_n      (cam_data_lp_n[0]   ),
                 .data_hs_p      (cam_data_hs_p[0]   ),
                 .data_hs_n      (cam_data_hs_n[0]   ),
-                .clk_div_out    (),
-                .data_out       ()
+                .rxbyteclkhs    (rxbyteclkhs        ),
+                .rxdatahs       (rxdatahs           ),
+                .rxvalidhs      (rxvalidhs          )
             );
-    
+
+    logic  dphy_clk   ;
+    logic  dphy_reset ;
+
+    assign  dphy_clk = rxbyteclkhs;
+    jelly3_reset_sync
+        u_reset_sync_dphy
+            (
+                .clk        (dphy_clk   ),
+                .cke        (1          ),
+                .in_reset   (sys_reset  ),
+                .out_reset  (dphy_reset )
+            );
+
+
     /*
     (* KEEP = "true" *)     logic           rxbyteclkhs         ;
                             logic           clkoutphy_out       ;
@@ -574,7 +628,6 @@ module zcu104_rtcl_p3s7_hs
 
     logic  [15:0]   header_data ;
     logic           header_valid;
-    /*
     rtcl_p3s7_hs_dphy_recv
             #(
                 .X_BITS             ($bits(width_t)     ),
@@ -593,11 +646,8 @@ module zcu104_rtcl_p3s7_hs
 
                 .dphy_reset         (dphy_reset         ),
                 .dphy_clk           (dphy_clk           ),
-                .dphy_data          ({
-                                        dl1_rxdatahs,
-                                        dl0_rxdatahs
-                                    }),
-                .dphy_valid         (dl0_rxvalidhs      ),
+                .dphy_data          (rxdatahs           ),
+                .dphy_valid         (rxvalidhs[0]       ),
 
                 .m_axi4s_black      (axi4s_blk          ),
                 .m_axi4s_image      (axi4s_img          ),
@@ -605,7 +655,6 @@ module zcu104_rtcl_p3s7_hs
                 .header_data        (header_data        ),
                 .header_valid       (header_valid       )
             );
-    */
     
     jelly3_axi4s_debug_monitor
         u_axi4s_debug_monitor_blk
@@ -824,7 +873,7 @@ module zcu104_rtcl_p3s7_hs
     // ----------------------------------------
     
     logic   [31:0]      reg_counter_rxbyteclkhs;
-//  always_ff @(posedge rxbyteclkhs)   reg_counter_rxbyteclkhs <= reg_counter_rxbyteclkhs + 1;
+    always_ff @(posedge rxbyteclkhs)   reg_counter_rxbyteclkhs <= reg_counter_rxbyteclkhs + 1;
     
     logic   [31:0]      reg_counter_clk100;
     always_ff @(posedge sys_clk100)    reg_counter_clk100 <= reg_counter_clk100 + 1;
@@ -874,6 +923,28 @@ module zcu104_rtcl_p3s7_hs
             end
         end
     end
+
+    logic   [31:0]      reg_clk300_time;
+    logic               reg_clk300_led;
+    always_ff @(posedge clk300) begin
+        if ( sys_reset ) begin
+            reg_clk300_time <= 0;
+            reg_clk300_led  <= 0;
+        end
+        else begin
+            reg_clk300_time <= reg_clk300_time + 1;
+            if ( reg_clk300_time == 300000000-1 ) begin
+                reg_clk300_time <= 0;
+                reg_clk300_led  <= ~reg_clk300_led;
+            end
+        end
+    end
+
+    assign led[0] = reg_clk200_led;
+    assign led[1] = reg_clk250_led;
+    assign led[2] = reg_clk300_led;
+    assign led[3] = 0;
+
     
     // frame monitor
     (* mark_debug = "true" *) logic   [31:0]  mon_frame_rate_count;

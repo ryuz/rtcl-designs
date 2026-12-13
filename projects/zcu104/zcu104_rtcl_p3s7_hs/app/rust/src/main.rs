@@ -1,15 +1,43 @@
 use std::error::Error;
 use clap::Parser;
 
-//use opencv::*;
-//use opencv::core::*;
+use opencv::*;
+use opencv::core::*;
 
 use jelly_lib::linux_i2c::LinuxI2c;
 use jelly_mem_access::*;
 
-use rtcl_p3s7_shared::camera_driver::*;
+use rtcl_lib::rtcl_p3s7_module_driver::*;
+
+// use rtcl_p3s7_shared::camera_driver::*;
 use rtcl_p3s7_shared::capture_driver::*;
 use rtcl_p3s7_shared::timing_generator_driver::TimingGeneratorDriver;
+
+const SYSREG_ID: usize = 0x0000;
+const SYSREG_DPHY_SW_RESET: usize = 0x0001;
+const SYSREG_CAM_ENABLE: usize = 0x0002;
+const SYSREG_CSI_DATA_TYPE: usize = 0x0003;
+const SYSREG_DPHY_INIT_DONE: usize = 0x0004;
+const SYSREG_FPS_COUNT: usize = 0x0006;
+const SYSREG_FRAME_COUNT: usize = 0x0007;
+const SYSREG_IMAGE_WIDTH: usize = 0x0008;
+const SYSREG_IMAGE_HEIGHT: usize = 0x0009;
+const SYSREG_BLACK_WIDTH: usize = 0x000a;
+const SYSREG_BLACK_HEIGHT: usize = 0x000b;
+
+// Video format regularizer
+const REG_VIDEO_FMTREG_CORE_ID: usize = 0x00;
+const REG_VIDEO_FMTREG_CORE_VERSION: usize = 0x01;
+const REG_VIDEO_FMTREG_CTL_CONTROL: usize = 0x04;
+const REG_VIDEO_FMTREG_CTL_STATUS: usize = 0x05;
+const REG_VIDEO_FMTREG_CTL_INDEX: usize = 0x07;
+const REG_VIDEO_FMTREG_CTL_SKIP: usize = 0x08;
+const REG_VIDEO_FMTREG_CTL_FRM_TIMER_EN: usize = 0x0a;
+const REG_VIDEO_FMTREG_CTL_FRM_TIMEOUT: usize = 0x0b;
+const REG_VIDEO_FMTREG_PARAM_WIDTH: usize = 0x10;
+const REG_VIDEO_FMTREG_PARAM_HEIGHT: usize = 0x11;
+const REG_VIDEO_FMTREG_PARAM_FILL: usize = 0x12;
+const REG_VIDEO_FMTREG_PARAM_TIMEOUT: usize = 0x13;
 
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
@@ -37,7 +65,7 @@ struct Args {
     master : bool,
 
     /// Trigger Mode (External Triggers)
-    #[arg(short = 't', long, default_value_t = false)]
+    #[arg(short = 't', long, default_value_t = true)]
     trigger : bool,
 
     /// PMOD の動作モード (default: 0)
@@ -107,12 +135,150 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("reg_fmtr     : {:08x}", unsafe { reg_fmtr.read_reg(0) });
     println!("reg_wdma_img : {:08x}", unsafe { reg_wdma_img.read_reg(0) });
 
-    let i2c = LinuxI2c::new("/dev/i2c-10", 0x10)?;
-    let mut cam = CameraDriver::new(i2c, reg_sys, reg_fmtr);
+    let i2c = LinuxI2c::new("/dev/i2c-11", 0x10)?;  // CH-B
+//  let i2c = LinuxI2c::new("/dev/i2c-12", 0x10)?;  // CH-C
+    let mut cam = RtclP3s7ModuleDriver::new(i2c);
     println!("camera module id      : {:04x}", cam.module_id()?);
     println!("camera module version : {:04x}", cam.module_version()?);
     println!("camera sensor id      : {:04x}", cam.sensor_id()?);
-    return Ok(());
+
+    /*
+    cam.set_sensor_pgood_enable(false);
+    cam.set_color(color);
+    cam.set_black_lines(15)?;
+    cam.set_image_size(width, height)?;
+    cam.set_slave_mode(trigger_mode)?;
+    cam.set_trigger_mode(trigger_mode)?;
+    */
+
+    // MMCM 設定
+    cam.set_dphy_speed(1250000000.0)?;
+
+    // カメラ基板初期化
+    cam.set_sensor_pgood_enable(false)?;
+    cam.set_sensor_power_enable(false)?;
+    cam.set_dphy_reset(true)?;
+    std::thread::sleep(std::time::Duration::from_millis(10));
+
+    // モード設定
+    cam.set_camera_mode(CameraMode::HighSpeed)?;
+//  cam.set_camera_mode(CameraMode::Csi2)?;
+
+    // CSI2の場合
+//  cam_i2c.set_csi2_word_count((width * 10 / 8) as u16)?;
+
+    // センサー電源ON
+    cam.set_sensor_power_enable(true)?;
+    std::thread::sleep(std::time::Duration::from_millis(10));
+
+    // センサー基板 DPHY-TX リセット解除
+    cam.set_dphy_reset(false)?;
+    if !cam.dphy_init_done()? {
+        return Err("CAM DPHY TX init_done = 0".into());
+    }
+        
+    // xsm_delay
+    let xsm_delay = cam.calc_xsm_delay(width);
+    cam.set_xsm_delay(xsm_delay)?;
+    cam.set_nzrot_xsm_delay_enable(true)?;
+    cam.set_zero_rot_enable(true)?;
+
+    // センサー起動
+    cam.set_color(false)?;
+    cam.set_sensor_enable(true)?;
+
+    // ROI 設定
+    cam.set_roi0(width as u16, height as u16, None, None)?;
+    cam.set_gain_db(0.0)?;
+    cam.set_mult_timer0(72)?;  // 68MHz
+    cam.set_fr_length0(0)?;
+    cam.set_exposure0(10000)?;
+    std::thread::sleep(std::time::Duration::from_micros(1000));
+
+    // スレーブモード、トリガーモード設定
+    cam.set_slave_mode(trigger_mode)?;
+    cam.set_triggered_mode(trigger_mode)?;
+
+    unsafe {
+        reg_sys.write_reg(SYSREG_IMAGE_WIDTH, width);
+        reg_sys.write_reg(SYSREG_IMAGE_HEIGHT, height);
+        reg_sys.write_reg(SYSREG_BLACK_WIDTH, 1280);
+        reg_sys.write_reg(SYSREG_BLACK_HEIGHT, cam.black_lines() as usize);
+    }
+
+    // 動作開始
+    cam.set_sequencer_enable(true)?;
+
+
+    // video input start
+    std::thread::sleep(std::time::Duration::from_micros(1000));
+    unsafe {
+        reg_fmtr.write_reg(REG_VIDEO_FMTREG_CTL_FRM_TIMER_EN, 1);
+        reg_fmtr.write_reg(REG_VIDEO_FMTREG_CTL_FRM_TIMEOUT, 20000000);
+        reg_fmtr.write_reg(REG_VIDEO_FMTREG_PARAM_WIDTH, width);
+        reg_fmtr.write_reg(REG_VIDEO_FMTREG_PARAM_HEIGHT, height);
+        reg_fmtr.write_reg(REG_VIDEO_FMTREG_PARAM_FILL, 0x0);
+        reg_fmtr.write_reg(REG_VIDEO_FMTREG_PARAM_TIMEOUT, 100000);
+        reg_fmtr.write_reg(REG_VIDEO_FMTREG_CTL_CONTROL, 0x03);
+    }
+    std::thread::sleep(std::time::Duration::from_micros(1000));
+
+    let mut video_capture = CaptureDriver::new(reg_wdma_img, udmabuf_acc.clone())?;
+
+    let mut timgen = TimingGeneratorDriver::new(reg_timgen);
+
+    // ウィンドウ作成
+    highgui::named_window("img", highgui::WINDOW_AUTOSIZE)?;
+    highgui::resize_window("img", width as i32 + 128, height as i32 + 256)?;
+
+    // トラックバー生成
+    create_cv_trackbar("sgain",      0,  200,  10)?;    // センサーゲイン
+    create_cv_trackbar("dgain",      0,  200,  10)?;    // デジタルゲイン
+    create_cv_trackbar("fps",       10, 1000, fps)?;
+    create_cv_trackbar("exposure",  10, 1000, 950)?;
+
+    // 画像表示ループ
+    while running.load(std::sync::atomic::Ordering::SeqCst) {
+        // ESC キーで終了
+        let key = highgui::wait_key(10).unwrap();
+        if key == 0x1b {
+            break;
+        }
+
+        // トラックバー値取得
+        let sgain_db = (get_cv_trackbar_pos("sgain")? as f32 - 10.0) / 10.0;
+        let dgain_db = (get_cv_trackbar_pos("dgain")? as f32 - 10.0) / 10.0;
+        let fps = get_cv_trackbar_pos("fps")? as f32;
+        let exposure = get_cv_trackbar_pos("exposure")? as u16;
+
+        // us 単位に変換
+        let period_us = 1000000.0 / fps;
+        let exposure_us = period_us * (exposure as f32 / 1000.0);
+        if trigger_mode {
+            timgen.set_timing(period_us, exposure_us)?;
+        }
+        // else {
+        //     cam.set_frame_period(period_us)?;
+        //     cam.set_exposure(exposure_us)?;
+        // }
+
+        // CaptureDriver で 1frame キャプチャ
+        video_capture.record(width, height, 1)?;
+        let mut img = video_capture.read_image_mat(0)?;
+
+        // 10bit 画像なので加工して表示
+        let mut view = Mat::default();
+        img.convert_to(&mut view, CV_16U, 64.0, 0.0)?;
+        highgui::imshow("img", &view)?;
+    }
+
+    println!("Exiting video capture loop.");
+
+    // // ウィンドウ作成
+    // highgui::named_window("img", highgui::WINDOW_AUTOSIZE)?;
+    // highgui::resize_window("img", width as i32 + 128, height as i32 + 256)?;
+    // highgui::wait_key(0)?;
+    // return Ok(());
 
 
     /*
@@ -271,9 +437,11 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     return Ok(());
     */
+
+    Ok(())
 }
 
-/*
+
 fn create_cv_trackbar(trackbarname: &str, minval: i32, maxval: i32, inival: i32) -> opencv::Result<()> {
     let winname = "img";
     highgui::create_trackbar(trackbarname, &winname, None, maxval, None)?;
@@ -288,4 +456,3 @@ fn get_cv_trackbar_pos(trackbarname: &str) -> opencv::Result<i32> {
     let val = highgui::get_trackbar_pos(trackbarname, &winname)?;
     Ok(val)
 }
-*/
