@@ -4,6 +4,8 @@
 
 AMD ZCU104 評価ボードで [RTCL-P3S7-MIPI グローバルシャッター高速度カメラ](https://rtc-lab.com/products/rtcl-cam-p3s7-mipi/)を動かすサンプルです。
 
+Digilent社の [FMC Pcam Adapter](https://digilent.com/shop/fmc-pcam-adapter/)を取り付ける前提とし、カメラは Bチャネルに接続します。
+
 カメラモジュールには、オンセミ社の [PYTHON300 センサー](https://www.onsemi.jp/products/sensors/image-sensors/python300)と AMD 社の [Spartan-7 FPGA](https://www.amd.com/ja/products/adaptive-socs-and-fpgas/fpga/spartan-7.html) が搭載されています。MIPI D-PHY の物理層を利用し、CSI-2 ではない独自プロトコルで画像を転送します。
 
 カメラ側の Spartan-7 には、[RTCL-P3S7-MIPI のデザイン](../../rtcl_p3s7_mipi/rtcl_p3s7_mipi/)が書き込まれていることを前提とします。ZCU104 側の PL 用 SystemVerilog 設計と、画像を取得・表示する PS 用 Rust アプリを含みます。
@@ -145,3 +147,4 @@ make remote_run \
 - [PYTHON300 データシート](https://www.onsemi.jp/products/sensors/image-sensors/python300)
 - [カメラモジュール基板設計](https://github.com/ryuz/rtcl-p3s7-mipi-pcb)
 - [AMD ZCU104 評価ボード](https://www.amd.com/en/products/adaptive-socs-and-fpgas/evaluation-boards/zcu104.html)
+- [Digilent FMC Pcam Adapter](https://digilent.com/shop/fmc-pcam-adapter/)
