@@ -25,6 +25,9 @@ const SYSREG_IMAGE_HEIGHT: usize = 0x0009;
 const SYSREG_BLACK_WIDTH: usize = 0x000a;
 const SYSREG_BLACK_HEIGHT: usize = 0x000b;
 
+// DMA F_SIZE is 14 bits and stores the frame count minus one.
+const MAX_RECORD_FRAMES: usize = 1 << 14;
+
 // Video format regularizer
 const REG_VIDEO_FMTREG_CORE_ID: usize = 0x00;
 const REG_VIDEO_FMTREG_CORE_VERSION: usize = 0x01;
@@ -50,48 +53,46 @@ struct Args {
     #[arg(short = 'H', long, default_value_t = 480)]
     height: usize,
 
+    /// Initial frame rate (10-1000 fps)
     #[arg(short = 'f', long, default_value_t = 60)]
     fps: i32,
 
+    /// Number of stereo frames to record
     #[arg(short = 'r', long, default_value_t = 100)]
     rec_frames: usize,
 
-    /// Enable color mode (default: monochrome)
-    #[arg(short = 'c', long, default_value_t = false)]
-    color: bool,
-
-    /// Master Mode (No External Triggers)
-    #[arg(short = 'm', long, default_value_t = false)]
-    master : bool,
-
-    /// Trigger Mode (External Triggers)
+    /// Use the shared trigger (enabled by default)
     #[arg(short = 't', long, default_value_t = true)]
-    trigger : bool,
+    trigger: bool,
+}
 
-    /// PMOD の動作モード (default: 0)
-    #[arg(long="pmod-mode", default_value_t = 0)]
-    pmod_mode: u16,
-
-    /// Enable color mode (default: monochrome)
-    #[arg(long="pgood-off", default_value_t = false)]
-    pgood_off: bool,
+impl Args {
+    fn image_size(&self) -> Result<(usize, usize), Box<dyn Error>> {
+        if !(1..=672).contains(&self.width) || !(1..=512).contains(&self.height) {
+            return Err("width must be 1-672 and height must be 1-512".into());
+        }
+        if !(10..=1000).contains(&self.fps) {
+            return Err("fps must be 10-1000".into());
+        }
+        if !(1..=MAX_RECORD_FRAMES).contains(&self.rec_frames) {
+            return Err("rec-frames must be between 1 and 16384".into());
+        }
+        Ok(((self.width + 15) & !0xf, (self.height + 1) & !0x01))
+    }
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args = Args::parse();
-
-    let width = (args.width + 15) & !0xf;  // 16ピクセル境界に合わせる
-    let height = (args.height + 1) & !0x01;  // 2ピクセル境界に合わせる
-    let color = args.color;
+    let (width, height) = args.image_size()?;
     let fps = args.fps;
     let trigger_mode = args.trigger;
 
-    println!("start kv260_rtcl_p3s7_hs");
+    println!("start zcu104_rtcl_p3s7_stereo");
     println!("Configuration:");
     println!("  width:  {}", width);
     println!("  height: {}", height);
-    println!("  color:  {}", color);
     println!("  fps:    {}", fps);
+    println!("  recording frames: {}", args.rec_frames);
     println!("  trigger mode: {}", trigger_mode);
 
     // Ctrl+C の設定
@@ -116,6 +117,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         udmabuf_device_name,
         udmabuf_acc.size()
     );
+    validate_capture_capacity(width, height, 1, udmabuf_acc.size())?;
 
     // UIO
     println!("\nuio open");
@@ -235,25 +237,28 @@ fn main() -> Result<(), Box<dyn Error>> {
     // ウィンドウ作成
     highgui::named_window("img", highgui::WINDOW_AUTOSIZE)?;
     highgui::resize_window("img", width as i32 + 128, height as i32 + 256)?;
-    let mut view0 = Mat::new_rows_cols_with_default(height as i32, width as i32, CV_8UC1, Scalar::all(0.0))?;
-    let mut view1 = Mat::new_rows_cols_with_default(height as i32, width as i32, CV_8UC1, Scalar::all(0.0))?;
+    let mut view0 = Mat::new_rows_cols_with_default(height as i32, width as i32, CV_16UC1, Scalar::all(0.0))?;
+    let mut view1 = Mat::new_rows_cols_with_default(height as i32, width as i32, CV_16UC1, Scalar::all(0.0))?;
 
     // トラックバー生成
     create_cv_trackbar("sgain",      0,  200,  10)?;    // センサーゲイン
     create_cv_trackbar("dgain",      0,  200,  10)?;    // デジタルゲイン
     create_cv_trackbar("fps",       10, 1000, fps)?;
     create_cv_trackbar("exposure",  10, 1000, 950)?;
+    let mut previous_sgain = 10;
+
+    println!("Keys: d = save stereo pair, r = record stereo frames, q/Esc = quit");
 
     // 画像表示ループ
     while running.load(std::sync::atomic::Ordering::SeqCst) {
         // ESC キーで終了
-        let key = highgui::wait_key(10).unwrap();
-        if key == 0x1b {
+        let key = highgui::wait_key(10)?;
+        if key == 0x1b || key == 'q' as i32 {
             break;
         }
 
         // トラックバー値取得
-        let sgain_db = (get_cv_trackbar_pos("sgain")? as f32 - 10.0) / 10.0;
+        let sgain = get_cv_trackbar_pos("sgain")?;
         let dgain_db = (get_cv_trackbar_pos("dgain")? as f32 - 10.0) / 10.0;
         let fps = get_cv_trackbar_pos("fps")? as f32;
         let exposure = get_cv_trackbar_pos("exposure")? as u16;
@@ -264,24 +269,53 @@ fn main() -> Result<(), Box<dyn Error>> {
         if trigger_mode {
             timgen.set_timing(period_us, exposure_us)?;
         }
-        // else {
-        //     cam.set_frame_period(period_us)?;
-        //     cam.set_exposure(exposure_us)?;
-        // }
+        if sgain != previous_sgain {
+            for camera in &mut cam {
+                camera.set_gain_db((sgain as f32 - 10.0) / 10.0)?;
+            }
+            previous_sgain = sgain;
+        }
 
         // CaptureDriver で 1frame キャプチャ
         video_capture.record(width, height, 1)?;
         let img = video_capture.read_image_mat_u32(0)?;
 
-        for ((&pixel, pixel0), pixel1) in img.data_typed::<i32>()?
-            .iter()
-            .zip(view0.data_typed_mut::<u8>()?.iter_mut())
-            .zip(view1.data_typed_mut::<u8>()?.iter_mut())
-        {
-            (*pixel0, *pixel1) = stereo_pixel_to_u8(pixel);
+        split_stereo_image(&img, &mut view0, &mut view1)?;
+        let dgain_scale = 10.0_f64.powf(dgain_db as f64 / 20.0);
+        let mut display0 = Mat::default();
+        let mut display1 = Mat::default();
+        view0.convert_to(&mut display0, -1, dgain_scale, 0.0)?;
+        view1.convert_to(&mut display1, -1, dgain_scale, 0.0)?;
+        highgui::imshow("img", &display0)?;
+        highgui::imshow("img1", &display1)?;
+
+        match key {
+            key if key == 'd' as i32 => {
+                save_stereo_pair("dump", &view0, &view1)?;
+                println!("saved dump_0.png and dump_1.png");
+            }
+            key if key == 'r' as i32 => {
+                if let Err(err) = validate_capture_capacity(width, height, args.rec_frames, udmabuf_acc.size()) {
+                    eprintln!("Cannot record: {err}");
+                    continue;
+                }
+                std::fs::create_dir_all("record")?;
+                let dir = format!("record/{}", chrono::Local::now().format("%Y%m%d-%H%M%S-%f"));
+                std::fs::create_dir(&dir)?;
+                println!("recording {} stereo frames to {}", args.rec_frames, dir);
+                let frames = video_capture.record(width, height, args.rec_frames)?;
+                if frames != args.rec_frames {
+                    return Err(format!("recorded {frames} frames, expected {}", args.rec_frames).into());
+                }
+                for f in 0..frames {
+                    let img = video_capture.read_image_mat_u32(f)?;
+                    split_stereo_image(&img, &mut view0, &mut view1)?;
+                    save_stereo_pair(&format!("{dir}/img{f:04}"), &view0, &view1)?;
+                }
+                println!("record done");
+            }
+            _ => {}
         }
-        highgui::imshow("img", &view0)?;
-        highgui::imshow("img1", &view1)?;
     }
 
     println!("Exiting video capture loop.");
@@ -454,20 +488,99 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 
-fn stereo_pixel_to_u8(pixel: i32) -> (u8, u8) {
+fn stereo_pixel_to_u16(pixel: i32) -> (u16, u16) {
     let pixel = pixel as u32;
-    (((pixel & 0x3ff) >> 2) as u8, (((pixel >> 10) & 0x3ff) >> 2) as u8)
+    (((pixel & 0x3ff) << 6) as u16, (((pixel >> 10) & 0x3ff) << 6) as u16)
+}
+
+fn split_stereo_image(img: &Mat, view0: &mut Mat, view1: &mut Mat) -> opencv::Result<()> {
+    let pixels = img.data_typed::<i32>()?;
+    let pixels0 = view0.data_typed_mut::<u16>()?;
+    let pixels1 = view1.data_typed_mut::<u16>()?;
+    if pixels.len() != pixels0.len() || pixels.len() != pixels1.len() {
+        return Err(opencv::Error::new(core::StsUnmatchedSizes, "stereo image sizes do not match"));
+    }
+    for ((&pixel, pixel0), pixel1) in pixels.iter().zip(pixels0).zip(pixels1) {
+        (*pixel0, *pixel1) = stereo_pixel_to_u16(pixel);
+    }
+    Ok(())
+}
+
+fn save_stereo_pair(prefix: &str, view0: &Mat, view1: &Mat) -> Result<(), Box<dyn Error>> {
+    for (index, view) in [view0, view1].iter().enumerate() {
+        let filename = format!("{prefix}_{index}.png");
+        if !imgcodecs::imwrite(&filename, *view, &Vector::<i32>::new())? {
+            return Err(format!("failed to write {filename}").into());
+        }
+    }
+    Ok(())
+}
+
+fn validate_capture_capacity(width: usize, height: usize, frames: usize, buffer_size: usize) -> Result<(), Box<dyn Error>> {
+    let bytes = width.checked_mul(height)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .and_then(|frame_bytes| frame_bytes.checked_mul(frames))
+        .ok_or("capture size overflow")?;
+    if bytes == 0 || bytes > buffer_size {
+        return Err(format!("capture needs {bytes} bytes, DMA buffer has {buffer_size} bytes").into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::stereo_pixel_to_u8;
+    use super::*;
 
     #[test]
     fn separates_stereo_pixels_and_ignores_header_bits() {
-        assert_eq!(stereo_pixel_to_u8(0), (0, 0));
-        assert_eq!(stereo_pixel_to_u8((0x3ff << 10) | 4), (1, 255));
-        assert_eq!(stereo_pixel_to_u8((0xfff0_0000u32 | (8 << 10) | 0x3ff) as i32), (255, 2));
+        assert_eq!(stereo_pixel_to_u16(0), (0, 0));
+        assert_eq!(stereo_pixel_to_u16((0x3ff << 10) | 1), (64, 65472));
+        assert_eq!(stereo_pixel_to_u16((0xfff0_0000u32 | (8 << 10) | 0x3ff) as i32), (65472, 512));
+    }
+
+    #[test]
+    fn stereo_capture_uses_four_bytes_per_pixel() {
+        assert!(validate_capture_capacity(16, 2, 2, 256).is_ok());
+        assert!(validate_capture_capacity(16, 2, 2, 255).is_err());
+        assert!(validate_capture_capacity(16, 2, 0, 256).is_err());
+        assert!(validate_capture_capacity(usize::MAX, 2, 1, usize::MAX).is_err());
+    }
+
+    #[test]
+    fn validates_and_aligns_command_line_options() {
+        let parse = |options: &[&str]| Args::try_parse_from(options).unwrap().image_size();
+        assert_eq!(parse(&["app", "-W", "17", "-H", "3", "-f", "1000", "-r", "1"]).unwrap(), (32, 4));
+        assert_eq!(parse(&["app", "-W", "672", "-H", "512", "-f", "10"]).unwrap(), (672, 512));
+        for options in [
+            &["app", "-W", "0"][..], &["app", "-W", "673"], &["app", "-H", "513"],
+            &["app", "-f", "9"], &["app", "-f", "1001"], &["app", "-r", "0"],
+            &["app", "-r", "16385"],
+        ] {
+            assert!(parse(options).is_err());
+        }
+    }
+
+    #[test]
+    fn splits_and_saves_matching_sixteen_bit_images() -> Result<(), Box<dyn Error>> {
+        let mut img = Mat::new_rows_cols_with_default(1, 2, CV_32S, Scalar::all(0.0))?;
+        img.data_typed_mut::<i32>()?.copy_from_slice(&[(2 << 10) | 1, (0x3ff << 10) | 3]);
+        let mut view0 = Mat::new_rows_cols_with_default(1, 2, CV_16UC1, Scalar::all(0.0))?;
+        let mut view1 = Mat::new_rows_cols_with_default(1, 2, CV_16UC1, Scalar::all(0.0))?;
+        split_stereo_image(&img, &mut view0, &mut view1)?;
+        assert_eq!(view0.data_typed::<u16>()?, &[64, 192]);
+        assert_eq!(view1.data_typed::<u16>()?, &[128, 65472]);
+        let dir = std::env::temp_dir().join(format!("stereo-test-{}", std::process::id()));
+        std::fs::create_dir(&dir)?;
+        let prefix = dir.join("img0000");
+        save_stereo_pair(prefix.to_str().ok_or("invalid path")?, &view0, &view1)?;
+        for (index, expected) in [(0, &[64u16, 192][..]), (1, &[128u16, 65472][..])] {
+            let path = dir.join(format!("img0000_{index}.png"));
+            let image = imgcodecs::imread(path.to_str().ok_or("invalid path")?, imgcodecs::IMREAD_UNCHANGED)?;
+            assert_eq!(image.data_typed::<u16>()?, expected);
+            std::fs::remove_file(path)?;
+        }
+        std::fs::remove_dir(dir)?;
+        Ok(())
     }
 }
 

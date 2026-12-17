@@ -49,7 +49,7 @@
 
 ### スモールビジネスライセンス
 
-[PolyForm Small Business License 1.0.0](https://polyformproject.org/licenses/small-business/1.0.0/) の下で配布しています。詳細は [LICENSE](LICENSE) をご確認ください。
+[PolyForm Small Business License 1.0.0](https://polyformproject.org/licenses/small-business/1.0.0) の下で配布しています。詳細は [LICENSE](LICENSE) をご確認ください。
 
 個人／学術機関／非営利団体での利用、または小規模企業(従業員数100人未満もしくは総売上高100万ドル未満)での利用については、無償で利用可能です。
 
