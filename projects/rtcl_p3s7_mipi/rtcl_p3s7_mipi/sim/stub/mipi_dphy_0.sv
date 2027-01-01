@@ -43,6 +43,8 @@ module mipi_dphy_0
        input                            oserdes_clk_in,
        input                            oserdes_clk90_in,
        input                            system_rst_in,
+       input                            cl_tst_clk_in,
+       input                            dl_tst_clk_in,
        output                           init_done,
        output                           cl_txclkactivehs,
        input                            cl_txrequesths,
