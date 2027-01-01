@@ -1,9 +1,4 @@
 
-# get vivado version
-empty:=
-space:= $(empty) $(empty)
-VIVADO_VERSIONS := $(subst .,$(space),$(subst v,,$(word 2,$(shell vivado -version))))
-VIVADO_VERSION  := $(word 1,$(VIVADO_VERSIONS)).$(word 2,$(VIVADO_VERSIONS))
 
 # setting
 TOP_MODULE = tb_top
@@ -12,7 +7,7 @@ JELLY_TOP_DIR = ../../../../../../jelly
 
 -include $(JELLY_TOP_DIR)/include/make/def_simulation.inc
 
-XILINX_VIVADO ?= /tools/Xilinx/Vivado/$(VIVADO_VERSION)
+XILINX_VIVADO ?= $(shell vitisenv vivado-path)
 
 SRCS  = ../$(TOP_MODULE).sv
 SRCS += ../../../rtl/rtcl_p3s7_mipi.sv
